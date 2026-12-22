@@ -59,6 +59,8 @@ RUN cargo build --release --locked --no-default-features --features native-share
 FROM ${RUNTIME_IMAGE}
 ARG DEFAULT_PROVIDER=cuda
 ARG VERSION=dev
+# Declared here too so the OCI label below can reference it (stage-local ARGs).
+ARG SHERPA_ONNX_PREBUILT_SHA256=""
 RUN apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl ffmpeg libgomp1 bzip2 tar \
     && rm -rf /var/lib/apt/lists/*
