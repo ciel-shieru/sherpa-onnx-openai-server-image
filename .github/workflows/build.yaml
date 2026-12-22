@@ -15,7 +15,7 @@ env:
   IMAGE_NAME: ghcr.io/ciel-shieru/sherpa-onnx-openai-server-image
   SOURCE_REPO: https://github.com/ciel-shieru/sherpa-onnx-openai-server
 # Pinned fork commit (voice-asr merge on main). Bump deliberately after fork changes.
-  SOURCE_REF: 50a38a31d70685c844cdd56ec5ed78561dade302
+  SOURCE_REF: 0ca916d009d539eac8c58d3e5fb6a7ab1d1ad6de
   SHERPA_ONNX_PREBUILT_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-linux-x64-gpu.tar.bz2
   SHERPA_ONNX_PREBUILT_SHA256: 2667bc0a9994d4cf07d3f212bf968a5bef7e4a2a989a80e689d345a9defd1cb1
 # rust:1.100.1-bookworm amd64 manifest digest; the sherpa-onnx 2.0.4 lock needs rustc >= 1.88.
