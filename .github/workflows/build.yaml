@@ -1,0 +1,124 @@
+---
+name: "Build Image"
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/ciel-shieru/sherpa-onnx-openai-server-image
+  SOURCE_REPO: https://github.com/ciel-shieru/sherpa-onnx-openai-server
+# Pinned fork commit (voice-asr merge on main). Bump deliberately after fork changes.
+  SOURCE_REF: 50a38a31d70685c844cdd56ec5ed78561dade302
+  SHERPA_ONNX_PREBUILT_URL: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-linux-x64-gpu.tar.bz2
+  SHERPA_ONNX_PREBUILT_SHA256: 2667bc0a9994d4cf07d3f212bf968a5bef7e4a2a989a80e689d345a9defd1cb1
+# rust:1.100.1-bookworm amd64 manifest digest; the sherpa-onnx 2.0.4 lock needs rustc >= 1.88.
+  BUILDER_IMAGE: rust:1.100.1-bookworm@sha256:0a933300da219c824fb1c34a4ffef9a6579eaab7ddbf175c3f8db68ddab345c6
+
+jobs:
+  test:
+    name: Test fork source
+    runs-on: ubuntu-22.04
+    container:
+      image: ${{ env.BUILDER_IMAGE }}
+    steps:
+      - name: Fetch pinned fork source
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git
+          git init /src
+          git -C /src remote add origin "$SOURCE_REPO"
+          git -C /src fetch --depth 1 origin "$SOURCE_REF"
+          git -C /src checkout --detach FETCH_HEAD
+      - name: Install ffmpeg for the transcriptions decode tests
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ffmpeg
+      - name: cargo test
+        working-directory: /src
+        run: cargo test --locked
+
+  build:
+    name: Build and push CUDA image
+    runs-on: ubuntu-22.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: |
+            SOURCE_REPO=${{ env.SOURCE_REPO }}
+            SOURCE_REF=${{ env.SOURCE_REF }}
+            VERSION=${{ github.sha }}
+            SHERPA_ONNX_PREBUILT_URL=${{ env.SHERPA_ONNX_PREBUILT_URL }}
+            SHERPA_ONNX_PREBUILT_SHA256=${{ env.SHERPA_ONNX_PREBUILT_SHA256 }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:cuda
+            ${{ env.IMAGE_NAME }}:cuda-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/ciel-shieru/sherpa-onnx-openai-server
+            org.opencontainers.image.revision=${{ env.SOURCE_REF }}
+            org.opencontainers.image.version=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  smoke:
+    name: Smoke test published image
+    runs-on: ubuntu-22.04
+    needs: build
+    steps:
+      - name: Run mock server
+        run: |
+          docker pull "$IMAGE_NAME:cuda-${{ github.sha }}"
+          docker run -d --name voice-smoke -p 8080:8080 \
+            -e MOCK_TTS=true \
+            -e MOCK_ASR=true \
+            -e SHERPA_ONNX_PROVIDER=cpu \
+            -e MODEL_DIR=/tmp/model \
+            "$IMAGE_NAME:cuda-${{ github.sha }}"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/healthz
+      - name: Exercise TTS and ASR endpoints
+        run: |
+          curl -fsS http://127.0.0.1:8080/v1/models | grep -q qwen3-asr
+          python3 - <<'PY'
+          import wave
+          with wave.open("/tmp/smoke.wav", "wb") as wav:
+              wav.setnchannels(1)
+              wav.setsampwidth(2)
+              wav.setframerate(16000)
+              wav.writeframes(b"\x00\x00" * 1600)
+          PY
+          curl -fsS http://127.0.0.1:8080/v1/audio/speech \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"tts-1","voice":"alloy","input":"hello from pipeline","response_format":"wav"}' \
+            --output /tmp/speech.wav
+          test -s /tmp/speech.wav
+          curl -fsS http://127.0.0.1:8080/v1/audio/transcriptions \
+            -F file=@/tmp/smoke.wav \
+            -F model=qwen3-asr \
+            --output /tmp/transcription.json
+          grep -q 'this is a mock transcription' /tmp/transcription.json
+      - name: Cleanup
+        if: always()
+        run: docker rm -f voice-smoke || true
