@@ -29,7 +29,7 @@ ARG SHERPA_ONNX_PREBUILT_SHA256=2667bc0a9994d4cf07d3f212bf968a5bef7e4a2a989a80e6
 ARG SOURCE_REPO=https://github.com/ciel-shieru/sherpa-onnx-openai-server
 # Placeholder during development; the pipeline overrides it with the fork's
 # merge commit on main.
-ARG SOURCE_REF=4695afd85f31505851f7ff0ab2d00fc1b3b15e8f
+ARG SOURCE_REF=d32b5241d7b31ff43f9f1983e38bd24791073df8
 
 RUN apt-get -o Acquire::Retries=5 update \
     && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl bzip2 tar git \
