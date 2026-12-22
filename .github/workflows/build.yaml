@@ -25,6 +25,9 @@ jobs:
   test:
     name: Test fork source
     runs-on: ubuntu-22.04
+    container:
+      # The env context is unavailable here; keep the literal digest-pinned image.
+      image: rust:1.100.1-bookworm@sha256:0a933300da219c824fb1c34a4ffef9a6579eaab7ddbf175c3f8db68ddab345c6
     steps:
       - name: Fetch pinned fork source
         run: |
